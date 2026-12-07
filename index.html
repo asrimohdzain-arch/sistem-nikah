@@ -49,6 +49,8 @@ main{margin-left:240px;padding:25px}
 .field.full{grid-column:1/-1}
 label{display:block;font-weight:650;margin:0 0 6px;font-size:13px}
 input,select,textarea{width:100%;padding:10px;border:1px solid #bcc9d6;border-radius:8px;font:14px 'Segoe UI',sans-serif;background:#fff}
+input.manual-entry{background:#fff0f3;border-color:#f3a6b8}
+input.manual-entry:focus{border-color:#e87994;outline:2px solid #fce0e7}
 textarea{resize:vertical}
 .hidden{display:none!important}
 .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -388,6 +390,19 @@ main{margin-left:0;padding:12px}
           <button class="btn" id="pdfBtn" type="button">📥 Muat Turun PDF</button>
           <select id="yearSelect" style="width:auto;padding:8px;border-radius:8px"></select>
         </div>
+        <div id="currentMonthPanel" style="margin:0 0 14px">
+          <h3 id="currentMonthTitle" style="margin:0 0 8px">Senarai Nikah Bulan Semasa</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Bil</th><th>Tarikh</th><th>Hari</th><th>Masa</th><th>Nama</th><th>Kampung</th><th>Tempat</th><th>Telefon</th><th>Wali</th><th>Catatan</th><th>Tindakan</th>
+                </tr>
+              </thead>
+              <tbody id="currentMonthRows"></tbody>
+            </table>
+          </div>
+        </div>
         <div id="searchPanel" class="smart-search">
           <input id="smartSearch" type="search" placeholder="Cari nama, kampung, tempat...">
           <button id="clearSearch" class="clear-search" type="button">Kosong</button>
@@ -395,7 +410,7 @@ main{margin-left:0;padding:12px}
         </div>
         
         <div id="formPanel" class="form-shell hidden" style="margin-top:15px">
-          <form id="nikahForm">
+          <form id="nikahForm" novalidate>
             <input type="hidden" name="editId" id="editId">
             <div class="grid">
               <div class="field"><label>Tarikh Nikah</label><input type="date" name="tarikh" required></div>
@@ -440,6 +455,7 @@ main{margin-left:0;padding:12px}
                   <option value="">-- Sila Pilih --</option>
                   <option>Bapa</option>
                   <option>Datuk</option>
+                  <option>Adik beradik lelaki seibu sebapa</option>
                   <option>Wali Sultan</option>
                   <option>Lain-lain</option>
                 </select>
@@ -491,7 +507,7 @@ main{margin-left:0;padding:12px}
 </div>
 <!-- SISTEM CUSTOM MODAL CONTAINER -->
 <div id="customModal" class="custom-modal-overlay hidden">
-  <div class="custom-modal-box">
+  <div class="custom-modal-box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="custom-modal-icon" id="modalIcon">ℹ️</div>
     <h3 class="custom-modal-title" id="modalTitle">Makluman</h3>
     <div class="custom-modal-content" id="modalContent">Mesej di sini</div>
@@ -611,6 +627,7 @@ if(tarikhInput){
 function toggle(sel, box, input){
   const on = sel.value === 'Lain-lain';
   box.classList.toggle('hidden', !on);
+  input.classList.toggle('manual-entry', on);
   input.required = on;
   if(!on) input.value = '';
 }
@@ -621,10 +638,11 @@ $('#showForm').onclick = () => {
   $('#nikahForm').reset();   setupManualNikahFields();   toggle($('#kampung'), $('#kLain'), document.querySelector('#nikahForm input[name="kampung_lain"]'));
   $('#saveBtn').textContent = 'Simpan Rekod Nikah';
   $('#formPanel').classList.remove('hidden'); 
+  $('#currentMonthPanel').classList.add('hidden');
   $('#listPanel').classList.add('hidden'); 
   $('#searchPanel').classList.add('hidden'); 
 };
-$('#showList').onclick = () => { $('#formPanel').classList.add('hidden'); $('#listPanel').classList.remove('hidden'); $('#searchPanel').classList.remove('hidden'); renderRows(); };
+$('#showList').onclick = () => { $('#formPanel').classList.add('hidden'); $('#currentMonthPanel').classList.remove('hidden'); $('#listPanel').classList.remove('hidden'); $('#searchPanel').classList.remove('hidden'); renderRows(); };
 
 // Fungsi Penukar Format Masa Mengikut Julat Terkini (Pagi, Tengah Hari, Petang, Malam)
 function formatTimeTo12Hours(timeStr) {
@@ -675,7 +693,17 @@ function formatTimeTo12Hours(timeStr) {
 
 $('#nikahForm').onsubmit = async e => {
   e.preventDefault();
-  const f = Object.fromEntries(new FormData(e.target));
+  const form = e.currentTarget;
+  const invalidField = [...form.elements].find(field => field.willValidate && !field.checkValidity());
+  if(invalidField){
+    const label = invalidField.closest('.field')?.querySelector('label')?.textContent || 'ruangan ini';
+    const message = invalidField.validity.valueMissing
+      ? `Sila lengkapkan ruangan "${label}".`
+      : `Sila semak nilai pada ruangan "${label}".`;
+    showCustomModal({ title: 'Maklumat Tidak Lengkap', content: message, icon: '⚠️', onConfirm: () => invalidField.focus() });
+    return;
+  }
+  const f = Object.fromEntries(new FormData(form));
   const editId = $('#editId').value;
   $('#saveBtn').disabled = true;
   try{
@@ -825,12 +853,9 @@ window.sendWhatsapp = function(name, tel, tarikh, hari, masa, kampung, tempat, w
   
   window.open(`https://wa.me/${cleanTel}?text=${encodeURIComponent(textMsg)}`, '_blank');
 };
-function renderRows(){
-  const q = ($('#smartSearch')?.value || '').toLowerCase();
-  const filtered = !q ? records : records.filter(r => [r.nama,r.kampung,r.tempat,r.tarikh].some(v => (v||'').toLowerCase().includes(q)));
-  
+function renderTableRows(target, data, emptyMessage){
   const todayStr = new Date().toISOString().slice(0,10);
-  $('#rows').innerHTML = filtered.map((r,i) => {
+  $('#' + target).innerHTML = data.map((r,i) => {
     const monthIndex = r.tarikh ? new Date(r.tarikh + 'T00:00:00').getMonth() : 0;
     const isCompleted = r.tarikh && r.tarikh < todayStr;
     const statusClass = !r.tarikh ? '' : (isCompleted ? 'completed-row' : 'pending-row');
@@ -856,7 +881,17 @@ function renderRows(){
         </div>
       </td>
     </tr>`;
-  }).join('') || '<tr><td colspan="11" style="text-align:center;padding:20px">Tiada rekod sepadan</td></tr>';
+  }).join('') || (emptyMessage ? `<tr><td colspan="11" style="text-align:center;padding:20px">${emptyMessage}</td></tr>` : '');
+}
+function renderRows(){
+  const q = ($('#smartSearch')?.value || '').toLowerCase();
+  const filtered = !q ? records : records.filter(r => [r.nama,r.kampung,r.tempat,r.tarikh].some(v => (v||'').toLowerCase().includes(q)));
+  const now = new Date();
+  const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const currentMonthRecords = records.filter(r => (r.tarikh || '').startsWith(currentMonthPrefix));
+  $('#currentMonthTitle').textContent = `Senarai Nikah Bulan Semasa - ${new Intl.DateTimeFormat('ms-MY', {month:'long', year:'numeric'}).format(now)}`;
+  renderTableRows('currentMonthRows', currentMonthRecords, '');
+  renderTableRows('rows', filtered, 'Tiada rekod sepadan');
   $('#searchCount').textContent = `${filtered.length} daripada ${records.length} rekod`;
 }
 $('#smartSearch').oninput = renderRows;
@@ -878,29 +913,27 @@ window.editRecord = (id) => {
   const kampungSel = form.elements['kampung'];
   const standardKampung = [...kampungSel.options].some(opt => opt.value === r.kampung);
   kampungSel.value = standardKampung ? r.kampung : 'Lain-lain';
-  $('#kLain').classList.toggle('hidden', standardKampung);
   form.elements['kampung_lain'].value = standardKampung ? '' : (r.kampung || '');
+  toggle(kampungSel, $('#kLain'), form.elements['kampung_lain']);
 
   const tempatSel = form.elements['tempat'];
   const standardTempat = [...tempatSel.options].some(opt => opt.value === r.tempat);
   tempatSel.value = standardTempat ? r.tempat : 'Lain-lain';
-  $('#tLain').classList.toggle('hidden', standardTempat);
   form.elements['tempat_lain'].value = standardTempat ? '' : (r.tempat || '');
+  toggle(tempatSel, $('#tLain'), form.elements['tempat_lain']);
 
   form.elements['tel'].value = r.tel || '';
   const waliSel = form.elements['wali'];
   const standardWali = [...waliSel.options].some(opt => opt.value === r.wali && opt.value !== 'Lain-lain');
   waliSel.value = standardWali ? r.wali : 'Lain-lain';
   form.elements['wali_lain'].value = standardWali ? '' : (r.wali || '');
-  $('#wLain').classList.toggle('hidden', standardWali);
-  form.elements['wali_lain'].required = !standardWali;
-  form.elements['tempat_lain'].required = !standardTempat;
-  form.elements['kampung_lain'].required = !standardKampung;
+  toggle(waliSel, $('#wLain'), form.elements['wali_lain']);
   form.elements['catatan'].value = r.catatan || '';
   $('#saveBtn').textContent = 'Kemaskini Rekod Nikah';
 
   switchPage('rekod');
   $('#formPanel').classList.remove('hidden');
+  $('#currentMonthPanel').classList.add('hidden');
   $('#listPanel').classList.add('hidden');
   $('#searchPanel').classList.add('hidden');
 };
