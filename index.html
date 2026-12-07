@@ -58,6 +58,7 @@ th{background:var(--navy);color:#fff;text-align:center;white-space:nowrap;font-s
 th:first-child, td:first-child { text-align:center; width:45px; }
 th:last-child, td:last-child { text-align:center; }
 .completed-row { color: #0056b3 !important; font-weight: 600; }
+.pending-row { color: #d32f2f !important; }
 .month-0{background-color:#ffe6e6!important}
 .month-1{background-color:#e6f9ff!important}
 .month-2{background-color:#e6ffed!important}
@@ -80,7 +81,7 @@ th:last-child, td:last-child { text-align:center; }
 .bar{width:75%;max-width:24px;background:var(--navy);border-radius:12px 12px 0 0;min-height:2px;position:relative;transition:height 0.3s;}
 .bar-count{position:absolute;top:-22px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:700;color:#17212b;}
 .bar-month{position:absolute;bottom:-25px;left:50%;transform:translateX(-50%);font-size:10px;color:#53657a;white-space:nowrap;font-weight:600;}
-/* GAYA IKON TINDAKAN (KALENDAR & WHATSAPP) */
+/* GAYA IKON TINDAKAN (KEMASKINI, KALENDAR & WHATSAPP) */
 .action-btns {
   display: flex;
   align-items: center;
@@ -104,6 +105,22 @@ th:last-child, td:last-child { text-align:center; }
   text-decoration: none;
 }
 .btn-calendar:hover { background: #115293; }
+.btn-edit {
+  background: #f9a825;
+  color: #fff;
+  border: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  box-shadow: 0 2px 5px rgba(249, 168, 37, 0.3);
+  transition: 0.2s;
+}
+.btn-edit:hover { background: #e69500; }
 .btn-whatsapp-icon {
   background: #25D366;
   color: #fff;
@@ -451,12 +468,6 @@ main{margin-left:0;padding:12px}
         <h2 class="page-title">Tetapan Sistem</h2>
         <div style="display:flex;flex-direction:column;gap:15px">
           
-          <!-- KEMASKINI REKOD IKUT NO BIL -->
-          <div style="padding:15px;border:1px solid #cbd8e5;border-radius:10px">
-            <b>Kemaskini Rekod Nikah</b>
-            <p style="font-size:12px;color:#53657a;margin:5px 0 10px">Masukkan No. Bil rekod yang ingin dikemaskini maklumatnya.</p>
-            <button class="btn-modern-primary" id="editByBilBtn" type="button">✏️ Kemaskini Ikut No Bil</button>
-          </div>
           <!-- SANDARAN JSON (EKSPOR & IMPOR) -->
           <div style="padding:15px;border:1px solid #cbd8e5;border-radius:10px">
             <b>Sandaran Data (JSON)</b>
@@ -822,7 +833,8 @@ function renderRows(){
   $('#rows').innerHTML = filtered.map((r,i) => {
     const monthIndex = r.tarikh ? new Date(r.tarikh + 'T00:00:00').getMonth() : 0;
     const isCompleted = r.tarikh && r.tarikh < todayStr;
-    const rowClass = `month-${monthIndex} ${isCompleted ? 'completed-row' : ''}`;
+    const statusClass = !r.tarikh ? '' : (isCompleted ? 'completed-row' : 'pending-row');
+    const rowClass = `month-${monthIndex} ${statusClass}`;
     const displayDate = formatDateDMY(r.tarikh);
     
     return `<tr class="${rowClass}">
@@ -838,6 +850,7 @@ function renderRows(){
       <td>${r.catatan||''}</td>
       <td style="text-align:center">
         <div class="action-btns">
+          <button class="btn-edit" title="Kemaskini" onclick="editRecord('${r.id}')">✏️</button>
           <button class="btn-calendar" title="Tambah ke Kalendar" onclick="addToCalendar('${r.nama}','${r.tarikh}','${r.masa}','${r.tempat}','${r.kampung}','${r.catatan}')">📅</button>
           <button class="btn-whatsapp-icon" title="WhatsApp" onclick="sendWhatsapp('${r.nama}','${r.tel}','${r.tarikh}','${r.hari}','${r.masa}','${r.kampung}','${r.tempat}','${r.wali}','${r.catatan}')">💬</button>
         </div>
@@ -848,65 +861,48 @@ function renderRows(){
 }
 $('#smartSearch').oninput = renderRows;
 $('#clearSearch').onclick = () => { $('#smartSearch').value = ''; renderRows(); };
-/* KEMASKINI REKOD IKUT NO BIL */
-$('#editByBilBtn').onclick = () => {
-  showCustomModal({
-    title: 'Kemaskini Rekod',
-    content: 'Masukkan No. Bil rekod yang ingin dikemaskini:',
-    icon: '✏️',
-    input: true,
-    inputPlaceholder: 'Contoh: 1',
-    showCancel: true,
-    confirmText: 'Teruskan',
-    onConfirm: (targetBil) => {
-      const index = parseInt(targetBil) - 1;
-      if (index >= 0 && index < records.length) {
-        const r = records[index];
-        $('#editId').value = r.id;
-        
-        $('#formPanel').classList.remove('hidden');
-        $('#listPanel').classList.add('hidden');
-        $('#searchPanel').classList.add('hidden');
-        
-        const form = $('#nikahForm');
-        form.elements['tarikh'].value = r.tarikh || '';
-        form.elements['hari'].value = r.hari || '';
-        form.elements['masa'].value = r.masa || '';
-        form.elements['nama'].value = r.nama || '';
-        
-        const kampungSel = form.elements['kampung'];
-        const standardKampung = [...kampungSel.options].some(opt => opt.value === r.kampung);
-        if(standardKampung){
-          kampungSel.value = r.kampung;
-          $('#kLain').classList.add('hidden');
-        } else {
-          kampungSel.value = 'Lain-lain';
-          $('#kLain').classList.remove('hidden');
-          form.elements['kampung_lain'].value = r.kampung || '';
-        }
-        
-        const tempatSel = form.elements['tempat'];
-        const standardTempat = [...tempatSel.options].some(opt => opt.value === r.tempat);
-        if(standardTempat){
-          tempatSel.value = r.tempat;
-          $('#tLain').classList.add('hidden');
-        } else {
-          tempatSel.value = 'Lain-lain';
-          $('#tLain').classList.remove('hidden');
-          form.elements['tempat_lain'].value = r.tempat || '';
-        }
-        
-        form.elements['tel'].value = r.tel || '';
-        const waliSel = form.elements['wali'];         const standardWali = [...waliSel.options].some(opt => opt.value === r.wali && opt.value !== 'Lain-lain');         waliSel.value = standardWali ? r.wali : 'Lain-lain';         form.elements['wali_lain'].value = standardWali ? '' : (r.wali || '');         $('#wLain').classList.toggle('hidden', standardWali);         form.elements['wali_lain'].required = !standardWali;         form.elements['tempat_lain'].required = tempatSel.value === 'Lain-lain';         form.elements['kampung_lain'].required = kampungSel.value === 'Lain-lain';
-        form.elements['catatan'].value = r.catatan || '';
-        $('#saveBtn').textContent = 'Kemaskini Rekod Nikah';
-        
-        switchPage('rekod');
-      } else {
-        showCustomModal({ title: 'Ralat', content: 'No. Bil tidak sah atau tiada dalam senarai.', icon: '❌', confirmColor: 'danger' });
-      }
-    }
-  });
+window.editRecord = (id) => {
+  const r = records.find(record => record.id === id);
+  if (!r) {
+    showCustomModal({ title: 'Ralat', content: 'Rekod tidak ditemui.', icon: '❌', confirmColor: 'danger' });
+    return;
+  }
+
+  const form = $('#nikahForm');
+  $('#editId').value = r.id;
+  form.elements['tarikh'].value = r.tarikh || '';
+  form.elements['hari'].value = r.hari || '';
+  form.elements['masa'].value = r.masa || '';
+  form.elements['nama'].value = r.nama || '';
+
+  const kampungSel = form.elements['kampung'];
+  const standardKampung = [...kampungSel.options].some(opt => opt.value === r.kampung);
+  kampungSel.value = standardKampung ? r.kampung : 'Lain-lain';
+  $('#kLain').classList.toggle('hidden', standardKampung);
+  form.elements['kampung_lain'].value = standardKampung ? '' : (r.kampung || '');
+
+  const tempatSel = form.elements['tempat'];
+  const standardTempat = [...tempatSel.options].some(opt => opt.value === r.tempat);
+  tempatSel.value = standardTempat ? r.tempat : 'Lain-lain';
+  $('#tLain').classList.toggle('hidden', standardTempat);
+  form.elements['tempat_lain'].value = standardTempat ? '' : (r.tempat || '');
+
+  form.elements['tel'].value = r.tel || '';
+  const waliSel = form.elements['wali'];
+  const standardWali = [...waliSel.options].some(opt => opt.value === r.wali && opt.value !== 'Lain-lain');
+  waliSel.value = standardWali ? r.wali : 'Lain-lain';
+  form.elements['wali_lain'].value = standardWali ? '' : (r.wali || '');
+  $('#wLain').classList.toggle('hidden', standardWali);
+  form.elements['wali_lain'].required = !standardWali;
+  form.elements['tempat_lain'].required = !standardTempat;
+  form.elements['kampung_lain'].required = !standardKampung;
+  form.elements['catatan'].value = r.catatan || '';
+  $('#saveBtn').textContent = 'Kemaskini Rekod Nikah';
+
+  switchPage('rekod');
+  $('#formPanel').classList.remove('hidden');
+  $('#listPanel').classList.add('hidden');
+  $('#searchPanel').classList.add('hidden');
 };
 /* SANDARAN JSON: EKSPOR */
 $('#exportJson').onclick = () => {
