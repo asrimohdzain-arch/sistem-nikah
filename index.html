@@ -51,6 +51,18 @@ label{display:block;font-weight:650;margin:0 0 6px;font-size:13px}
 input,select,textarea{width:100%;padding:10px;border:1px solid #bcc9d6;border-radius:8px;font:14px 'Segoe UI',sans-serif;background:#fff}
 input.manual-entry{background:#fff0f3;border-color:#f3a6b8}
 input.manual-entry:focus{border-color:#e87994;outline:2px solid #fce0e7}
+.native-select-hidden{display:none!important}
+.custom-select-trigger{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px;border:1px solid #bcc9d6;border-radius:8px;background:#fff;color:#17212b;font:14px 'Segoe UI',sans-serif;text-align:left;cursor:pointer}
+.custom-select-trigger::after{content:"";width:8px;height:8px;border-right:2px solid #53657a;border-bottom:2px solid #53657a;transform:rotate(45deg) translateY(-2px);flex-shrink:0}
+.custom-select-trigger:hover,.custom-select-trigger:focus-visible{border-color:var(--gold);outline:2px solid #314e8933}
+.custom-select-trigger.is-placeholder{color:#718096}
+.custom-select-trigger-compact{width:auto;min-width:90px}
+.custom-select-options{max-height:55vh;overflow-y:auto;text-align:left;border:1px solid var(--line);border-radius:10px}
+.custom-select-option{width:100%;min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:0;border-bottom:1px solid var(--line);background:#fff;color:#17212b;font:14px 'Segoe UI',sans-serif;text-align:left;cursor:pointer}
+.custom-select-option:last-child{border-bottom:0}
+.custom-select-option:hover,.custom-select-option:focus-visible{background:#f2f6fb;outline:none}
+.custom-select-option[aria-pressed="true"]{background:#e6f0fa;color:var(--maroon);font-weight:700}
+.custom-select-check{color:var(--gold);font-weight:800}
 textarea{resize:vertical}
 .hidden{display:none!important}
 .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -186,6 +198,8 @@ th:last-child, td:last-child { text-align:center; }
   background: #fff;
   width: 100%;
   max-width: 420px;
+  max-height: calc(100vh - 30px);
+  overflow-y: auto;
   border-radius: 14px;
   box-shadow: 0 10px 25px rgba(0,0,0,0.2);
   padding: 24px;
@@ -575,6 +589,75 @@ function showCustomModal({ title = 'Makluman', content = '', icon = 'ℹ️', in
   actions.appendChild(okBtn);
   modal.classList.remove('hidden');
 }
+const customSelectTriggers = new WeakMap();
+function refreshCustomSelect(select){
+  const trigger = customSelectTriggers.get(select);
+  if(!trigger) return;
+  const selected = select.selectedOptions[0];
+  const label = selected ? selected.textContent : select.dataset.placeholder;
+  trigger.querySelector('.custom-select-value').textContent = label;
+  trigger.classList.toggle('is-placeholder', !select.value);
+  trigger.setAttribute('aria-label', `${select.dataset.label}: ${label}`);
+}
+function refreshCustomSelects(){
+  $$('.native-select-hidden').forEach(refreshCustomSelect);
+}
+function showCustomSelectModal(select){
+  const trigger = customSelectTriggers.get(select);
+  const options = document.createElement('div');
+  options.className = 'custom-select-options';
+  options.setAttribute('role', 'group');
+  options.setAttribute('aria-label', select.dataset.label);
+  [...select.options].forEach(option => {
+    const choice = document.createElement('button');
+    choice.type = 'button';
+    choice.className = 'custom-select-option';
+    choice.setAttribute('aria-pressed', String(option.value === select.value));
+    const text = document.createElement('span');
+    text.textContent = option.textContent;
+    const check = document.createElement('span');
+    check.className = 'custom-select-check';
+    check.textContent = option.value === select.value ? '✓' : '';
+    choice.append(text, check);
+    choice.onclick = () => {
+      select.value = option.value;
+      select.dispatchEvent(new Event('change', {bubbles:true}));
+      refreshCustomSelect(select);
+      $('#customModal').classList.add('hidden');
+      trigger.focus();
+    };
+    options.appendChild(choice);
+  });
+  showCustomModal({
+    title: `Pilih ${select.dataset.label}`,
+    content: options,
+    icon: '☑️',
+    confirmText: 'Tutup',
+    onConfirm: () => trigger.focus()
+  });
+  const selectedChoice = options.querySelector('[aria-pressed="true"]');
+  (selectedChoice || options.querySelector('button'))?.focus();
+}
+function setupCustomSelect(select, label){
+  select.classList.add('native-select-hidden');
+  select.tabIndex = -1;
+  select.setAttribute('aria-hidden', 'true');
+  select.dataset.label = label;
+  select.dataset.placeholder = select.options[0]?.value === '' ? select.options[0].textContent : 'Sila pilih';
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'custom-select-trigger';
+  if(select.id === 'yearSelect') trigger.classList.add('custom-select-trigger-compact');
+  trigger.setAttribute('aria-haspopup', 'dialog');
+  const value = document.createElement('span');
+  value.className = 'custom-select-value';
+  trigger.appendChild(value);
+  trigger.onclick = () => showCustomSelectModal(select);
+  select.insertAdjacentElement('afterend', trigger);
+  customSelectTriggers.set(select, trigger);
+  select.addEventListener('change', () => refreshCustomSelect(select));
+  refreshCustomSelect(select);
+}
 const days = ['Ahad','Isnin','Selasa','Rabu','Khamis','Jumaat','Sabtu'], months = ['Jan','Feb','Mac','Apr','Mei','Jun','Jul','Ogo','Sep','Okt','Nov','Dis'];
 const formattedDate = new Intl.DateTimeFormat('ms-MY',{day:'2-digit',month:'long',year:'numeric'}).format(new Date());
 $('#todayPC').textContent = 'Tarikh: ' + formattedDate;
@@ -633,9 +716,15 @@ function toggle(sel, box, input){
 }
 $('#kampung').onchange = e => toggle(e.target, $('#kLain'), document.querySelector('#nikahForm input[name="kampung_lain"]'));
 function setupManualNikahFields() {   const form = $('#nikahForm');   [['tempat', 'tLain', 'tempat_lain', 'Tempat Nikah Lain'], ['wali', 'wLain', 'wali_lain', 'Jenis Wali Lain']].forEach(([name, boxId, inputName, labelText]) => {     const sel = form.elements[name];     let box = $('#' + boxId);     if (!box) {       box = document.createElement('div');       box.id = boxId;       box.className = 'field hidden';       const label = document.createElement('label');       label.textContent = labelText;       const input = document.createElement('input');       input.name = inputName;       box.appendChild(label);       box.appendChild(input);       sel.closest('.field').insertAdjacentElement('afterend', box);     }     box.querySelector('label').textContent = labelText;     const input = box.querySelector('input');     const update = () => toggle(sel, box, input);     sel.onchange = update;     sel.onclick = update;     update();   }); } setupManualNikahFields();
+$$('select').forEach(select => {
+  const label = select.id === 'yearSelect'
+    ? 'Tahun PDF'
+    : select.closest('.field')?.querySelector('label')?.textContent.trim() || 'Pilihan';
+  setupCustomSelect(select, label);
+});
 $('#showForm').onclick = () => { 
   $('#editId').value = '';
-  $('#nikahForm').reset();   setupManualNikahFields();   toggle($('#kampung'), $('#kLain'), document.querySelector('#nikahForm input[name="kampung_lain"]'));
+  $('#nikahForm').reset();   refreshCustomSelects();   setupManualNikahFields();   toggle($('#kampung'), $('#kLain'), document.querySelector('#nikahForm input[name="kampung_lain"]'));
   $('#saveBtn').textContent = 'Simpan Rekod Nikah';
   $('#formPanel').classList.remove('hidden'); 
   $('#currentMonthPanel').classList.add('hidden');
@@ -700,7 +789,8 @@ $('#nikahForm').onsubmit = async e => {
     const message = invalidField.validity.valueMissing
       ? `Sila lengkapkan ruangan "${label}".`
       : `Sila semak nilai pada ruangan "${label}".`;
-    showCustomModal({ title: 'Maklumat Tidak Lengkap', content: message, icon: '⚠️', onConfirm: () => invalidField.focus() });
+    const selectTrigger = customSelectTriggers.get(invalidField);
+    showCustomModal({ title: 'Maklumat Tidak Lengkap', content: message, icon: '⚠️', onConfirm: () => (selectTrigger || invalidField).focus() });
     return;
   }
   const f = Object.fromEntries(new FormData(form));
@@ -727,6 +817,7 @@ $('#nikahForm').onsubmit = async e => {
       showCustomModal({ title: 'Berjaya', content: 'Rekod nikah telah disimpan.', icon: '✅' });
     }
     e.target.reset();
+    refreshCustomSelects();
     $('#editId').value = '';
     $('#kLain').classList.add('hidden');
     setupManualNikahFields();     toggle($('#kampung'), $('#kLain'), document.querySelector('#nikahForm input[name="kampung_lain"]'));
@@ -766,6 +857,7 @@ async function load(){
     
     const ys = [...new Set(records.map(r => (r.tarikh || '').slice(0,4)).filter(Boolean))].sort();
     $('#yearSelect').innerHTML = ys.map(y => `<option>${y}</option>`).join('') || `<option>${now.getFullYear()}</option>`;
+    refreshCustomSelect($('#yearSelect'));
     
     checkNotifications();
     renderRows();
@@ -929,6 +1021,7 @@ window.editRecord = (id) => {
   form.elements['wali_lain'].value = standardWali ? '' : (r.wali || '');
   toggle(waliSel, $('#wLain'), form.elements['wali_lain']);
   form.elements['catatan'].value = r.catatan || '';
+  refreshCustomSelects();
   $('#saveBtn').textContent = 'Kemaskini Rekod Nikah';
 
   switchPage('rekod');
